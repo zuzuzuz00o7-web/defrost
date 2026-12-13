@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>Дефрост-бот</title>
+<style>
+/* Макет: узкая колонка как в мессенджере. Сверху смена и вкладки, в чате снизу строка ввода.
+   Палитра взята из ваших таблиц: коралловый, розовый и тёмно-красный. */
+:root {
+  --bg: #FAF5F4; --surface: #FFFFFF; --surface-2: #F4E9E7; --ink: #2B1D1D; --muted: #756060; --line: #E6D5D2;
+  --accent: #A3201D; --on-accent: #FFFFFF; --accent-soft: #F7DAD7; --me-bg: #A3201D; --me-ink: #FFFFFF;
+  --ok: #1D7447; --ok-soft: #DCF0E4; --warn: #8F5400; --warn-soft: #FBE8C6;
+  --font-display: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181112; --surface: #231819; --surface-2: #2E2122; --ink: #F5EBE9; --muted: #B9A3A0; --line: #42302F;
+    --accent: #F08A86; --on-accent: #2A0F0F; --accent-soft: #3B2224; --me-bg: #8E2B29; --me-ink: #FFF1EF;
+    --ok: #6FD39B; --ok-soft: #1B3A2A; --warn: #F0B454; --warn-soft: #3D2F12; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #181112; --surface: #231819; --surface-2: #2E2122; --ink: #F5EBE9; --muted: #B9A3A0; --line: #42302F;
+  --accent: #F08A86; --on-accent: #2A0F0F; --accent-soft: #3B2224; --me-bg: #8E2B29; --me-ink: #FFF1EF;
+  --ok: #6FD39B; --ok-soft: #1B3A2A; --warn: #F0B454; --warn-soft: #3D2F12; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font-text);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+button, input, textarea { font-family: inherit; }
+.app { display: flex; flex-direction: column; height: 100%; max-width: 720px; margin: 0 auto; min-height: 0; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 10px; flex-wrap: wrap; }
+.brand { min-width: 0; }
+h1 { font: 800 21px/1.1 var(--font-display); margin: 0; letter-spacing: -0.01em; }
+.sync { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 5px; }
+.sync::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.sync.ok::before { background: var(--ok); }
+.sync.slow::before { background: var(--warn); }
+.sync.bad::before { background: var(--accent); }
+.seg-group { display: flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg { border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.seg[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 0 var(--line); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tab { flex: 1; border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 14px; padding: 11px 4px; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.badge { background: var(--accent); color: var(--on-accent); border-radius: 999px; font-size: 11px; padding: 1px 7px; min-width: 20px; text-align: center; }
+.pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 0; display: flex; flex-direction: column; gap: 10px; }
+.msg { display: flex; }
+.msg.me { justify-content: flex-end; }
+.bubble { max-width: 90%; min-width: 0; padding: 10px 12px; border-radius: 14px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
+.bot .bubble { background: var(--surface); border: 1px solid var(--line); border-top-left-radius: 4px; }
+.me .bubble { background: var(--me-bg); color: var(--me-ink); border-bottom-right-radius: 4px; }
+.txt { margin: 0; }
+.ttl { margin: 0 0 8px; font-weight: 600; }
+.lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.lines li { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; border-left: 3px solid var(--accent-soft); }
+.lines .main { font-weight: 600; }
+.lines .sub { color: var(--muted); font-size: 13px; }
+.card { display: flex; flex-direction: column; gap: 8px; }
+.card-title { margin: 0; font: 800 16px/1.25 var(--font-display); }
+.facts { display: grid; gap: 6px; }
+.fact { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 10px; background: var(--surface-2); border-radius: 10px; }
+.fact .k { color: var(--muted); font-size: 13px; }
+.fact .v { font-weight: 600; text-align: right; }
+.fact.hot { background: var(--accent-soft); }
+.fact.hot .v { color: var(--accent); }
+.note { margin: 0; font-size: 13px; color: var(--warn); background: var(--warn-soft); padding: 8px 10px; border-radius: 10px; }
+.onnow { margin: 0; font-size: 13px; color: var(--ok); }
+.btnrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 500; font-size: 13px; padding: 8px 12px; border-radius: 999px; cursor: pointer; text-align: left; }
+.pill:disabled { opacity: 0.5; cursor: default; }
+.seg:focus-visible, .tab:focus-visible, .pill:focus-visible, .btn:focus-visible, .mmain:focus-visible, .send:focus-visible,
+textarea:focus-visible, .search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; scrollbar-width: none; }
+.chips .pill { white-space: nowrap; flex: none; }
+.composer { display: flex; gap: 8px; align-items: flex-end; padding: 6px 0 12px; }
+textarea { flex: 1; min-width: 0; resize: none; max-height: 120px; font-size: 15px; line-height: 1.4; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.send { flex: none; border: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 14px; padding: 12px 16px; border-radius: 12px; cursor: pointer; }
+
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 0 20px; display: flex; flex-direction: column; gap: 10px; }
+.entry { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.e-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.e-name { margin: 0; font: 700 15px/1.25 var(--font-display); }
+.e-meta { margin: 0; color: var(--muted); font-size: 13px; }
+.status { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.status.ok { background: var(--ok-soft); color: var(--ok); }
+.status.warn { background: var(--warn-soft); color: var(--warn); }
+.btn { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 600; font-size: 13px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+.empty { color: var(--muted); text-align: center; padding: 32px 12px; margin: 0; }
+.search { width: 100%; margin-top: 12px; font-size: 15px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.grp { margin: 12px 0 0; font-weight: 700; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.mrow { display: flex; gap: 8px; align-items: stretch; }
+.mmain { flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.mname { font-weight: 600; }
+.mmeta { color: var(--muted); font-size: 13px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 12px;
+  background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 12px; max-width: calc(100% - 32px); font-size: 14px; z-index: 20; }
+.toast button { border: 0; background: transparent; color: var(--bg); font-weight: 700; font-size: 14px; text-decoration: underline; cursor: pointer; padding: 4px; }
+@media (prefers-reduced-motion: no-preference) { .bubble { animation: pop 0.18s ease-out; } }
+@keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+</style>
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}</style>
+</head>
+<body>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <h1>Дефрост-бот</h1>
+      <div class="sync" id="sync">Подключаюсь…</div>
+    </div>
+    <div class="seg-group" role="group" aria-label="Какая смена записывает">
+      <button type="button" class="seg" id="seg-morning" data-shift="morning" aria-pressed="true">Утренняя</button>
+      <button type="button" class="seg" id="seg-evening" data-shift="evening" aria-pressed="false">Вечерняя</button>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Разделы">
+    <button type="button" class="tab" role="tab" id="tab-chat" data-tab="chat" aria-selected="true">Чат</button>
+    <button type="button" class="tab" role="tab" id="tab-list" data-tab="list" aria-selected="false">На дефросте <span class="badge" id="count" hidden>0</span></button>
+    <button type="button" class="tab" role="tab" id="tab-menu" data-tab="menu" aria-selected="false">Меню</button>
+  </nav>
+  <section class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat">
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="chips" id="chips"></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea id="msg" rows="1" placeholder="Выложил киш с сыром…" aria-label="Сообщение боту"></textarea>
+      <button class="send" type="submit">Отправить</button>
+    </form>
+  </section>
+  <section class="pane" id="pane-list" role="tabpanel" aria-labelledby="tab-list" hidden>
+    <div class="scroll" id="entries"></div>
+  </section>
+  <section class="pane" id="pane-menu" role="tabpanel" aria-labelledby="tab-menu" hidden>
+    <input class="search" id="menu-q" type="search" placeholder="Найти позицию в меню" aria-label="Поиск по меню">
+    <div class="scroll" id="menu-list"></div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden role="status"><span id="toast-text"></span><button type="button" id="toast-act" hidden></button></div>
+<script>
+/* Справочник позиций из двух таблиц.
+   def: [мин, макс] часов дефроста, null если в таблице не указано.
+   shelf: срок хранения после дефроста. alt: другие названия той же позиции. */
+const GROUPS = [
+  { id: "hot", title: "Киши, сэндвичи, сырники" },
+  { id: "sweet", title: "Десерты и выпечка" },
+  { id: "wp", title: "Вупи пай" },
+  { id: "cr", title: "Круассаны и пончики" }
+];
+
+const MENU = [
+  { id: "kish-chicken", g: "hot", name: "Киш с курицей и грибами", def: [6, 6], shelf: "24 часа" },
+  { id: "kish-cheese", g: "hot", name: "Киш с сыром и овощами", def: [6, 6], shelf: "24 часа" },
+  { id: "sand-lingon", g: "hot", name: "Сэндвич с курицей и брусничным соусом", def: [4, 4], shelf: "12 часов" },
+  { id: "syrniki", g: "hot", name: "Сырники", def: [4, 4], shelf: "72 часа" },
+  { id: "sand-salami", g: "hot", name: "Сэндвич с салями на подовом хлебе", def: [4, 4], shelf: "48 часов" },
+  { id: "sand-chicken", g: "hot", name: "Сэндвич с курицей", def: [4, 4], shelf: "48 часов" },
+  { id: "beef-rider", g: "hot", name: "Биф райдер", def: [4, 4], shelf: "48 часов" },
+
+  { id: "ring", g: "sweet", name: "Заварное кольцо с творожной начинкой", def: [8, 8], shelf: "24 часа", alt: ["Кольцо с творожной начинкой", "Кольцо"] },
+  { id: "shu", g: "sweet", name: "Мандариновый шу", def: [8, 10], shelf: "48 часов" },
+  { id: "canele", g: "sweet", name: "Канеле", def: null, shelf: "48 часов" },
+  { id: "canele-iris", g: "sweet", name: "Канеле ирис с гималайской солью", def: null, shelf: "48 часов" },
+  { id: "blondie", g: "sweet", name: "Блонди тошка-картошка с кокосом и миндалём", def: [4, 4], shelf: "96 часов", alt: ["Картошка кокос-миндаль", "Блонди"] },
+  { id: "brownie-vegan", g: "sweet", name: "Брауни веганский с клюквой и перечной мятой", def: [4, 4], shelf: "96 часов", alt: ["Брауни с клюквой и мятой веган"] },
+  { id: "cake-lemon", g: "sweet", name: "Кекс лимонный", def: [4, 4], shelf: "72 часа" },
+  { id: "medovik", g: "sweet", name: "Медовик классический", def: [4, 4], shelf: "36 часов", alt: ["Торт Медовик"],
+    note: "В двух таблицах указаны разные сроки хранения: 36 и 72 часа. Показан меньший. Уточните у шефа." },
+  { id: "tartlet", g: "sweet", name: "Тарталетка голубика", def: [4, 4], shelf: "24 часа", alt: ["Тарталетка с голубикой"],
+    note: "В двух таблицах указаны разные сроки хранения: 24 и 48 часов. Показан меньший. Уточните у шефа." },
+  { id: "bar", g: "sweet", name: "Батончик фундук в молочной глазури", def: null, shelf: "14 суток", alt: ["Батончик", "Фундук в молочной глазури"] },
+  { id: "souffle-pist", g: "sweet", name: "Пирожное Сэндвич фисташковое суфле", def: null, shelf: "72 часа", alt: ["Сэндвич-суфле Фисташка"] },
+  { id: "souffle-mango", g: "sweet", name: "Пирожное Сэндвич суфле с манго", def: null, shelf: "72 часа", alt: ["Сэндвич-суфле Манго"] },
+  { id: "cake-banana", g: "sweet", name: "Кекс банановый", def: null, shelf: "72 часа" },
+  { id: "mint", g: "sweet", name: "Мятный хруст", def: null, shelf: "14 суток" },
+  { id: "brownie-pecan", g: "sweet", name: "Брауни с пеканом и соленой карамелью", def: null, shelf: "96 часов" },
+  { id: "potato-cond", g: "sweet", name: "Картошка сгущенка", def: null, shelf: "96 часов" },
+  { id: "potato-honey", g: "sweet", name: "Картошка медовая", def: null, shelf: "96 часов" },
+  { id: "cookie-hazel", g: "sweet", name: "Куки Брауни с фундуком", def: null, shelf: "96 часов" },
+  { id: "cookie-pist", g: "sweet", name: "Куки Фисташка", def: null, shelf: "96 часов" },
+  { id: "cheesecake", g: "sweet", name: "Чизкейк Нью-Йорк", def: null, shelf: "120 часов" },
+
+  { id: "wp-strawberry", g: "wp", name: "Вупи пай клубника лайм", def: [4, 4], shelf: "72 часа" },
+  { id: "wp-condensed", g: "wp", name: "Биг вупи пай с варенкой", def: [4, 4], shelf: "96 часов", alt: ["Вупи пай с вареной сгущенкой", "Вупи пай с варенкой"] },
+  { id: "wp-lemon", g: "wp", name: "Лимонный Биг Вупи Пай", def: [4, 4], shelf: "96 часов", alt: ["Вупи пай с лимоном"] },
+  { id: "wp-matcha", g: "wp", name: "Биг Вупи Пай с матчей и шоколадом", def: [4, 4], shelf: "96 часов", alt: ["Вупи пай с матчей"] },
+  { id: "wp-bueno", g: "wp", name: "Вупи Пай Буэно", def: [4, 4], shelf: "72 часа", alt: ["Буэно"] },
+  { id: "wp-raspberry", g: "wp", name: "Малиновый Биг Вупи Пай в белом шоколаде", def: [4, 4], shelf: "96 часов", alt: ["Вупи пай с малиной"] },
+
+  { id: "donut-mango", g: "cr", name: "Пончик Манго-Лайм", def: null, shelf: "48 часов" },
+  { id: "donut-matcha", g: "cr", name: "Пончик Матча-Белый шоколад", def: null, shelf: "48 часов" },
+  { id: "donut-blueberry", g: "cr", name: "Пончик Черника-Лемонграсс", def: null, shelf: "48 часов" },
+  { id: "cr-butter", g: "cr", name: "Круассан 18% масла", def: null, shelf: "24 часа" },
+  { id: "cr-raspberry", g: "cr", name: "Круассан с малиновой начинкой", def: null, shelf: "24 часа" },
+  { id: "cr-almond", g: "cr", name: "Круассан с миндальной начинкой и миндалем", def: null, shelf: "24 часа" },
+  { id: "cr-hazel", g: "cr", name: "Круассан с начинкой какао-лесной орех", def: null, shelf: "24 часа" }
+];
+/* ===== Разбор сообщений: чистая логика без DOM ===== */
+const norm = s => String(s).toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+
+const STOP = new Set(["со", "во", "на", "из", "по", "до", "за", "ко", "от", "не", "ли", "об", "при", "без", "над", "под", "для", "про", "или", "все", "это", "как", "так", "же", "бы"]);
+const ENDING = /(ыми|ими|ами|ями|ого|его|ому|ему|ов|ев|ей|ом|ем|ой|ий|ый|ым|им|ая|яя|ое|ее|ые|ие|ых|их|ую|юю|ам|ям|ах|ях|а|я|о|е|у|ю|ы|и|ь|й)$/;
+/* слова-команды, которые не относятся к названию позиции */
+const CMD = /^(выложи[а-яa-z0-9]*|выложен[а-яa-z0-9]*|положи[а-яa-z0-9]*|постав[а-яa-z0-9]*|достал[а-яa-z0-9]*|достан[а-яa-z0-9]*|достали|вытащ[а-яa-z0-9]*|вынул[а-яa-z0-9]*|вынес[а-яa-z0-9]*|закинул[а-яa-z0-9]*|убра[а-яa-z0-9]*|убери[а-яa-z0-9]*|забра[а-яa-z0-9]*|сняли|снял[а-яa-z0-9]*|снима[а-яa-z0-9]*|выстав[а-яa-z0-9]*|списа[а-яa-z0-9]*|выкин[а-яa-z0-9]*|выброс[а-яa-z0-9]*|использова[а-яa-z0-9]*|закончи[а-яa-z0-9]*|дефрост[а-яa-z0-9]*|разморо[а-яa-z0-9]*|размора[а-яa-z0-9]*|сколько|время|времени|срок[а-яa-z0-9]*|хранени[а-яa-z0-9]*|хранит[а-яa-z0-9]*|годност[а-яa-z0-9]*|годен|годна|когда|что|какой|какая|какие|какое|лежит|лежат|сейчас|можно|нужно|надо|список|покажи|скажи|подскажи|пожалуйста|бот|привет|мне|нам|еще|уже|есть|там|тут|нужен|нужна|позици[а-яa-z0-9]*|продукт[а-яa-z0-9]*|час|часа|часов|смен[а-яa-z0-9]*|утренн[а-яa-z0-9]*|вечерн[а-яa-z0-9]*|сегодня|вчера|ли|на)$/;
+
+function stem(t) {
+  if (/^\d+$/.test(t)) return t;
+  const m = t.match(ENDING);
+  return m && t.length - m[0].length >= 3 ? t.slice(0, t.length - m[0].length) : t;
+}
+function stems(s) {
+  return [...new Set(norm(s).split(" ").filter(t => (t.length > 1 && !STOP.has(t)) || /^\d+$/.test(t)).map(stem))];
+}
+const cleanQuery = text => norm(text).split(" ").filter(t => t && !CMD.test(t)).join(" ");
+const variants = it => it._v || (it._v = [it.name, ...(it.alt || [])].map(stems));
+
+function lev1(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (a.length < b.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+function sameStem(a, b) {
+  if (a === b) return true;
+  if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  if (s.length >= 4 && l.startsWith(s)) return true;
+  return s.length >= 5 && lev1(a, b);
+}
+
+function rank(text, pool = MENU) {
+  const q = stems(cleanQuery(text));
+  if (!q.length) return { q, list: [] };
+  const list = [];
+  for (const it of pool) {
+    let best = null;
+    for (const v of variants(it)) {
+      /* точное совпадение основы весит 1, по началу слова или с опечаткой 0.7 */
+      let m = 0, cnt = 0;
+      for (const s of q) {
+        const w = v.some(x => x === s) ? 1 : v.some(x => sameStem(s, x)) ? 0.7 : 0;
+        if (w) { m += w; cnt++; }
+      }
+      if (!cnt) continue;
+      const score = (m / q.length) * 0.6 + (m / v.length) * 0.4;
+      if (!best || score > best.score) best = { it, score, matched: cnt };
+    }
+    if (best) list.push(best);
+  }
+  list.sort((a, b) => b.score - a.score);
+  return { q, list };
+}
+
+/* ok: уверенное совпадение; ambiguous: несколько вариантов; none: не нашли */
+function resolve(text, pool = MENU) {
+  const { q, list } = rank(text, pool);
+  if (!q.length || !list.length) return { status: "none" };
+  const top = list[0], second = list[1];
+  const gap = second ? top.score - second.score : 1;
+  const exact = top.score > 0.999;
+  if (top.matched === q.length && gap >= 0.15) return { status: "ok", item: top.it, exact };
+  if (q.length >= 3 && top.matched >= q.length - 1 && gap >= 0.2) return { status: "ok", item: top.it, exact: false };
+  const candidates = list.filter(r => r.score >= top.score - 0.35).slice(0, 6).map(r => r.it);
+  return { status: "ambiguous", candidates, partial: top.matched < q.length };
+}
+
+/* Несколько позиций в одном сообщении: через запятую, перенос строки или « и » */
+function findItems(text, pool = MENU) {
+  const out = [];
+  for (const chunk of text.replace(/\n/g, ",").split(/[,;+]+/)) {
+    if (!cleanQuery(chunk)) continue;
+    const r = resolve(chunk, pool);
+    if (!(r.status === "ok" && r.exact) && / и /i.test(chunk)) {
+      /* название целиком не совпало: пробуем разделить по « и », если части дают разные позиции */
+      const parts = chunk.split(/\s+и\s+/i).filter(p => cleanQuery(p));
+      const rs = parts.map(p => resolve(p, pool));
+      if (parts.length > 1 && rs.every(x => x.status === "ok") && new Set(rs.map(x => x.item.id)).size > 1) {
+        rs.forEach((x, i) => out.push({ chunk: parts[i].trim(), ...x }));
+        continue;
+      }
+    }
+    out.push({ chunk: chunk.trim(), ...r });
+  }
+  return out;
+}
+
+const RX = {
+  help: /(^| )(помощь|помоги|справка|начать|старт|что умеешь|как пользоваться|привет|здравствуй[а-яa-z0-9]*)( |$)/,
+  can: /(что|чего|какие|какую).*(можно|нужно|надо|стоит).*(выложить|поставить|достать|разморозить|дефрост)|(^| )(что|чего) выложить|можно выложить|доступно для дефроста/,
+  list: /^(что|какие|какая|какое|кто|а что)( |$).*(лежит|лежат|выложен[а-яa-z0-9]*|выложил[а-яa-z0-9]*|дефрост[а-яa-z0-9]*)|(^| )список( |$).*(дефрост|выложен|лежит)|покажи.*(дефрост|выложен)|^дефрост(е|а)?$/,
+  remove: /(^| )(убрал[а-яa-z0-9]*|убрали|убери[а-яa-z0-9]*|забрал[а-яa-z0-9]*|снял[а-яa-z0-9]*|сняли|выставил[а-яa-z0-9]*|списал[а-яa-z0-9]*|списан[а-яa-z0-9]*|выкинул[а-яa-z0-9]*|выбросил[а-яa-z0-9]*|использовал[а-яa-z0-9]*|закончил[а-яa-z0-9]*|вынесли|вынес[а-яa-z0-9]*)( |$)/,
+  put: /(^| )(выложил[а-яa-z0-9]*|выложен[а-яa-z0-9]*|положил[а-яa-z0-9]*|поставил[а-яa-z0-9]*|достал[а-яa-z0-9]*|достали|вытащил[а-яa-z0-9]*|закинул[а-яa-z0-9]*|вынул[а-яa-z0-9]*)( |$)|^на дефрост( |$)/,
+  status: /(^| )(лежит|лежат)( |$)|(^| )ли( |$)/,
+  shelf: /(срок|хран|годн)/,
+  time: /(дефрост|размор|разморож|сколько.*(час|времен)|время)/
+};
+function intentOf(raw) {
+  const t = norm(raw);
+  for (const k of ["help", "can", "list", "remove", "put", "status", "shelf", "time"]) if (RX[k].test(t)) return k;
+  return "card";
+}
+
+/* ===== Время и готовность ===== */
+const pad = n => String(n).padStart(2, "0");
+const clock = ms => { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+function dayWord(ms) {
+  const d = new Date(ms), n = new Date();
+  const diff = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return diff === 0 ? "сегодня" : diff === 1 ? "вчера" : diff === -1 ? "завтра" : pad(d.getDate()) + "." + pad(d.getMonth() + 1);
+}
+const when = ms => dayWord(ms) + " в " + clock(ms);
+const whenShort = ms => (dayWord(ms) === "сегодня" ? clock(ms) : dayWord(ms) + " " + clock(ms));
+function hrWord(n) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? "час" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "часа" : "часов"; }
+function defText(it) {
+  if (!it.def) return null;
+  const [a, b] = it.def;
+  return a === b ? a + " " + hrWord(a) : a + "–" + b + " " + hrWord(b);
+}
+const itemById = id => MENU.find(m => m.id === id);
+
+function readyInfo(e, now = Date.now()) {
+  const it = itemById(e.itemId);
+  if (!it || !it.def) return null;
+  const from = e.putAt + it.def[0] * 36e5, to = e.putAt + it.def[1] * 36e5;
+  return { from, to, state: now >= to ? "ready" : now >= from ? "maybe" : "wait" };
+}
+function readyText(e) {
+  const r = readyInfo(e);
+  if (!r) return "время дефроста в таблице не указано";
+  if (r.state === "ready") return "готово с " + whenShort(r.to);
+  if (r.state === "maybe") return "может быть готово, ждём до " + whenShort(r.to);
+  return r.from === r.to ? "готово ≈ " + whenShort(r.to) : "готово с " + whenShort(r.from) + " до " + whenShort(r.to);
+}
+/* ===== Telegram ===== */
+const TG = window.Telegram && window.Telegram.WebApp;
+try {
+  if (TG) {
+    TG.ready(); TG.expand();
+    if (TG.disableVerticalSwipes) TG.disableVerticalSwipes();
+    const dark = TG.colorScheme === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    const bg = dark ? "#181112" : "#FAF5F4";
+    if (TG.setHeaderColor) TG.setHeaderColor(bg);
+    if (TG.setBackgroundColor) TG.setBackgroundColor(bg);
+  }
+} catch (e) {}
+const cloud = TG && TG.CloudStorage && TG.isVersionAtLeast && TG.isVersionAtLeast("6.9") ? TG.CloudStorage : null;
+
+/* ===== Интерфейс и общая память смен ===== */
+const $ = id => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+
+const SHIFT = { morning: "утренняя смена", evening: "вечерняя смена" };
+let shift = new Date().getHours() < 15 ? "morning" : "evening";
+try { const s = localStorage.getItem("defrost-shift"); if (SHIFT[s]) shift = s; } catch (e) {}
+
+let entries = [];          // [{id, itemId, putAt, shift}]
+let dbns = null;           // пространство db или null, если записи только на этом устройстве
+let loaded = false;
+
+const activeIds = () => new Set(entries.map(e => e.itemId));
+const entriesOf = id => entries.filter(e => e.itemId === id).sort((a, b) => a.putAt - b.putAt);
+const sorted = () => entries.slice().sort((a, b) => a.putAt - b.putAt);
+const newId = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- статус связи ---------- */
+function setSync(kind, text) { const s = $("sync"); s.className = "sync " + kind; s.textContent = text; }
+
+async function startStore() {
+  try { dbns = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch (e) { dbns = null; }
+  if (!dbns) { await loadLocal(); loaded = true; setSync("slow", cloud ? "Записи хранятся в вашем Telegram" : "Записи хранятся на этом телефоне"); renderAll(); return; }
+  const timer = setTimeout(() => { if (!loaded) setSync("slow", "Нет связи с общим списком. Показываю последние данные"); }, 10000);
+  try {
+    dbns.collection("defrost").onSnapshot(snap => {
+      entries = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(e => itemById(e.itemId) && typeof e.putAt === "number");
+      if (!snap.metadata.fromCache) { loaded = true; clearTimeout(timer); setSync("ok", "Общий список: записи видят обе смены"); }
+      renderAll();
+    }, err => {
+      clearTimeout(timer);
+      setSync("bad", err && err.code === "revoked" ? "Доступ к общему списку закрыт" : "Общий список недоступен");
+    });
+  } catch (e) { setSync("bad", "Общий список недоступен"); }
+}
+
+const LS_KEY = "defrost-entries-v2";
+function cloudGet(k) { return new Promise(r => { try { cloud.getItem(k, (err, v) => r(err ? null : v)); } catch (e) { r(null); } }); }
+function cloudSet(k, v) { return new Promise(r => { try { cloud.setItem(k, v, err => r(!err)); } catch (e) { r(false); } }); }
+const pack = list => JSON.stringify(list.map(e => [e.id, e.itemId, e.putAt, e.shift === "evening" ? "e" : "m"]));
+const unpack = raw => {
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.map(a => ({ id: a[0], itemId: a[1], putAt: a[2], shift: a[3] === "e" ? "evening" : "morning" }))
+      .filter(e => itemById(e.itemId) && typeof e.putAt === "number") : [];
+  } catch (e) { return []; }
+};
+async function loadLocal() {
+  let raw = null;
+  if (cloud) raw = await cloudGet(LS_KEY);
+  if (raw == null) { try { raw = localStorage.getItem(LS_KEY); } catch (e) {} }
+  entries = raw ? unpack(raw) : [];
+}
+function saveLocal() {
+  let list = sorted(), str = pack(list);
+  while (str.length > 3900 && list.length) { list = list.slice(1); str = pack(list); }   /* лимит Telegram: 4096 знаков */
+  try { localStorage.setItem(LS_KEY, str); } catch (e) {}
+  if (cloud) cloudSet(LS_KEY, str);
+}
+
+async function addEntry(it, putAt) {
+  const data = { itemId: it.id, putAt: putAt || Date.now(), shift };
+  const id = newId();
+  if (!dbns) { entries.push({ id, ...data }); saveLocal(); renderAll(); return { ok: true, id, data }; }
+  try { await dbns.doc("defrost/" + id).set(data); return { ok: true, id, data }; }
+  catch (e) { return { ok: false, code: e && e.code }; }
+}
+async function removeEntry(e) {
+  if (!dbns) { entries = entries.filter(x => x.id !== e.id); saveLocal(); renderAll(); return true; }
+  try { await dbns.doc("defrost/" + e.id).delete(); return true; } catch (er) { return false; }
+}
+async function restoreEntry(e) {
+  const data = { itemId: e.itemId, putAt: e.putAt, shift: e.shift };
+  if (!dbns) { entries.push({ id: e.id, ...data }); saveLocal(); renderAll(); return; }
+  try { await dbns.doc("defrost/" + e.id).set(data); } catch (er) {}
+}
+const writeFail = r => r.code === "invalid_argument" || r.code === "not_granted"
+  ? "Не получилось записать: у вас нет права менять общий список. Попросите владельца дать доступ «Участник» или выше."
+  : "Не получилось записать. Проверьте связь и отправьте ещё раз.";
+
+/* ---------- сообщения чата ---------- */
+function scrollLog() { const l = $("log"); l.scrollTop = l.scrollHeight; }
+function say(who, ...nodes) {
+  $("log").append(h("div", { class: "msg " + who }, h("div", { class: "bubble" }, nodes.flat())));
+  scrollLog();
+}
+const me = text => say("me", h("p", { class: "txt", text }));
+const bot = (...n) => say("bot", ...n);
+const txt = s => h("p", { class: "txt", text: s });
+
+function pills(items) {
+  const row = h("div", { class: "btnrow" });
+  for (const p of items) {
+    const b = h("button", { type: "button", class: "pill", text: p.label, onclick: async () => {
+      row.querySelectorAll("button").forEach(x => (x.disabled = true));
+      await p.run();
+    } });
+    row.append(b);
+  }
+  return row;
+}
+function lines(title, rows) {
+  return h("div", {}, title ? h("p", { class: "ttl", text: title }) : null,
+    h("ul", { class: "lines" }, rows.map(r => h("li", {}, h("span", { class: "main", text: r.main }), r.sub ? h("span", { class: "sub", text: r.sub }) : null))));
+}
+
+function entryLine(e) {
+  const it = itemById(e.itemId);
+  return { main: it.name, sub: "выложено " + when(e.putAt) + ", " + SHIFT[e.shift || "morning"] + ". " + cap(readyText(e)) };
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+function card(it, focus) {
+  const on = entriesOf(it.id);
+  const defv = defText(it);
+  const node = h("div", { class: "card" },
+    h("p", { class: "card-title", text: it.name }),
+    h("div", { class: "facts" },
+      h("div", { class: "fact" + (focus === "time" ? " hot" : "") }, h("span", { class: "k", text: "Время дефроста" }), h("span", { class: "v", text: defv || "в таблице не указано" })),
+      h("div", { class: "fact" + (focus === "shelf" ? " hot" : "") }, h("span", { class: "k", text: "Срок хранения после дефроста" }), h("span", { class: "v", text: it.shelf }))),
+    it.note ? h("p", { class: "note", text: it.note }) : null,
+    on.length ? h("p", { class: "onnow", text: "Сейчас на дефросте: выложено " + when(on[0].putAt) + ". " + cap(readyText(on[0])) + "." }) : null,
+    pills([on.length
+      ? { label: "Убрать с дефроста", run: () => doRemove(it) }
+      : { label: "Выложить на дефрост", run: () => doPut(it) }]));
+  return node;
+}
+
+/* ---------- действия ---------- */
+function parseTime(text) {
+  const m = text.match(/(?:\bв\s*)?\b(\d{1,2})[:.](\d{2})\b/);
+  if (!m) return { rest: text, ms: null };
+  const hh = +m[1], mm = +m[2];
+  if (hh > 23 || mm > 59) return { rest: text, ms: null };
+  const d = new Date(); d.setHours(hh, mm, 0, 0);
+  if (d.getTime() > Date.now() + 6e4) d.setDate(d.getDate() - 1);
+  return { rest: text.replace(m[0], " "), ms: d.getTime() };
+}
+
+async function doPut(it, ms, force) {
+  if (!force && entriesOf(it.id).length) {
+    const e = entriesOf(it.id)[0];
+    bot(txt(it.name + " уже на дефросте: выложено " + when(e.putAt) + ". Записать ещё одну порцию?"),
+      pills([{ label: "Да, ещё одну", run: () => doPut(it, ms, true) }, { label: "Нет", run: async () => bot(txt("Хорошо, ничего не меняю.")) }]));
+    return;
+  }
+  const r = await addEntry(it, ms);
+  if (!r.ok) { bot(txt(writeFail(r))); return; }
+  const e = { itemId: it.id, putAt: r.data.putAt };
+  bot(h("div", { class: "card" },
+    h("p", { class: "card-title", text: "Записал: " + it.name }),
+    h("p", { class: "txt", text: "Выложено " + when(e.putAt) + ", " + SHIFT[shift] + "." }),
+    h("div", { class: "facts" },
+      h("div", { class: "fact hot" }, h("span", { class: "k", text: "Дефрост" }), h("span", { class: "v", text: (defText(it) || "время не указано") + (readyInfo(e) ? ", " + readyText(e) : "") })),
+      h("div", { class: "fact" }, h("span", { class: "k", text: "Хранение после дефроста" }), h("span", { class: "v", text: it.shelf }))),
+    it.note ? h("p", { class: "note", text: it.note }) : null));
+}
+
+async function doRemove(it) {
+  const e = entriesOf(it.id)[0];
+  if (!e) { bot(txt(it.name + " не числится на дефросте.")); return; }
+  const ok = await removeEntry(e);
+  if (!ok) { bot(txt("Не получилось убрать запись. Попробуйте ещё раз.")); return; }
+  bot(txt("Убрал с дефроста: " + it.name + "."));
+  toast("Убрано: " + it.name, "Вернуть", () => restoreEntry(e));
+}
+
+let toastTimer = 0;
+function toast(text, actLabel, act) {
+  $("toast-text").textContent = text;
+  const b = $("toast-act");
+  b.hidden = !act; b.textContent = actLabel || "";
+  b.onclick = act ? () => { act(); $("toast").hidden = true; } : null;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 7000);
+}
+
+/* ---------- ответы бота ---------- */
+const NOT_FOUND = "Не нашёл такую позицию в меню. Напишите название как в таблице, например «киш с сыром» или «вупи пай буэно».";
+
+function showHelp() {
+  bot(h("div", {}, h("p", { class: "ttl", text: "Что я умею" }),
+    lines(null, [
+      { main: "Время дефроста и срок хранения", sub: "напишите название: «медовик», «срок хранения сырников»" },
+      { main: "Записать, что выложили", sub: "«выложил киш с сыром» или «выложили сырники, чизкейк». Можно добавить время: «выложил канеле в 14:30»" },
+      { main: "Показать, что на дефросте", sub: "«что лежит на дефросте?»" },
+      { main: "Подсказать, что выложить", sub: "«что можно выложить?»" },
+      { main: "Убрать из списка", sub: "«забрали киш с сыром»" }])));
+}
+
+function showList() {
+  if (!entries.length) { bot(txt("Сейчас на дефросте пусто. Когда смена выложит позиции, они появятся здесь.")); return; }
+  bot(lines("На дефросте сейчас (" + entries.length + "):", sorted().map(entryLine)));
+}
+
+function showCan() {
+  const free = MENU.filter(m => !activeIds().has(m.id));
+  const withT = free.filter(m => m.def), without = free.filter(m => !m.def);
+  const nodes = [];
+  if (entries.length) nodes.push(txt("Уже на дефросте: " + [...activeIds()].map(id => itemById(id).name).join(", ") + "."));
+  for (const g of GROUPS) {
+    const rows = withT.filter(m => m.g === g.id).map(m => ({ main: m.name, sub: "дефрост " + defText(m) + ", хранение " + m.shelf }));
+    if (rows.length) nodes.push(lines(g.title, rows));
+  }
+  if (without.length) nodes.push(lines("Время дефроста в таблице не указано", without.map(m => ({ main: m.name, sub: "хранение " + m.shelf }))));
+  if (!nodes.length) { bot(txt("Всё меню уже на дефросте.")); return; }
+  bot(...nodes);
+}
+
+function whatDoYouMean(list, label, run) {
+  return pills(list.map(it => ({ label: it.name, run: () => run(it) })));
+}
+
+async function onPut(text) {
+  const { rest, ms } = parseTime(text);
+  const found = findItems(rest);
+  if (!found.length) { bot(txt("Не понял, что выложили. Напишите так: «выложил киш с сыром».")); return; }
+  const oks = found.filter(f => f.status === "ok");
+  const seen = new Set();
+  for (const f of oks) { if (seen.has(f.item.id)) continue; seen.add(f.item.id); await doPut(f.item, ms); }
+  for (const f of found.filter(f => f.status === "ambiguous")) {
+    bot(txt("Уточните, какую позицию выложили («" + f.chunk + "»):"), whatDoYouMean(f.candidates, "put", it => doPut(it, ms)));
+  }
+  for (const f of found.filter(f => f.status === "none")) bot(txt("Не нашёл в меню «" + f.chunk + "». Проверьте название."));
+}
+
+async function onRemove(text) {
+  if (!entries.length) { bot(txt("На дефросте сейчас пусто, убирать нечего.")); return; }
+  const pool = [...activeIds()].map(itemById);
+  const found = findItems(text, pool);
+  if (!found.length) { bot(txt("Что убрать? Напишите название, например «забрали киш с сыром»."), whatDoYouMean(pool.slice(0, 6), "rm", it => doRemove(it))); return; }
+  const seen = new Set();
+  for (const f of found.filter(f => f.status === "ok")) { if (seen.has(f.item.id)) continue; seen.add(f.item.id); await doRemove(f.item); }
+  for (const f of found.filter(f => f.status === "ambiguous")) bot(txt("Какую именно убрать («" + f.chunk + "»)?"), whatDoYouMean(f.candidates, "rm", it => doRemove(it)));
+  for (const f of found.filter(f => f.status === "none")) bot(txt("«" + f.chunk + "» нет в списке на дефросте."), lines("Сейчас лежит:", sorted().map(entryLine)));
+}
+
+function onStatus(text) {
+  const found = findItems(text);
+  if (!found.length) { showList(); return; }
+  for (const f of found) {
+    if (f.status === "ok") {
+      const on = entriesOf(f.item.id);
+      bot(txt(on.length ? "Да, " + f.item.name + " на дефросте: выложено " + when(on[0].putAt) + ". " + cap(readyText(on[0])) + "." : "Нет, " + f.item.name + " на дефросте не лежит."));
+    } else if (f.status === "ambiguous") {
+      bot(lines("Подходит несколько позиций:", f.candidates.map(it => ({ main: it.name, sub: entriesOf(it.id).length ? "на дефросте с " + when(entriesOf(it.id)[0].putAt) : "не на дефросте" }))));
+    } else bot(txt(NOT_FOUND));
+  }
+}
+
+function onCard(text, focus) {
+  const found = findItems(text);
+  if (!found.length) { bot(txt("Напишите название позиции, например «медовик».")); return; }
+  for (const f of found) {
+    if (f.status === "ok") bot(card(f.item, focus));
+    else if (f.status === "ambiguous") bot(txt("Какую позицию вы имеете в виду («" + f.chunk + "»)?"), whatDoYouMean(f.candidates, "card", it => bot(card(it, focus))));
+    else bot(txt(NOT_FOUND));
+  }
+}
+
+async function handle(text) {
+  const kind = intentOf(text);
+  if (kind === "help") return showHelp();
+  if (kind === "list") return showList();
+  if (kind === "can") return showCan();
+  if (kind === "put") return onPut(text);
+  if (kind === "remove") return onRemove(text);
+  if (kind === "status") return onStatus(text);
+  if (kind === "shelf") return onCard(text, "shelf");
+  if (kind === "time") return onCard(text, "time");
+  return onCard(text, null);
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text) return;
+  me(text);
+  try { await handle(text); } catch (e) { bot(txt("Что-то пошло не так. Попробуйте написать иначе.")); }
+}
+
+/* ---------- вкладки «На дефросте» и «Меню» ---------- */
+function renderEntries() {
+  const box = $("entries");
+  box.replaceChildren();
+  $("count").hidden = !entries.length;
+  $("count").textContent = entries.length;
+  if (!entries.length) { box.append(h("p", { class: "empty", text: "На дефросте пусто. Напишите боту, что выложили, или нажмите «Выложить» в меню." })); return; }
+  for (const e of sorted()) {
+    const it = itemById(e.itemId), r = readyInfo(e);
+    const st = !r ? { c: "", t: "время не указано" } : r.state === "ready" ? { c: "ok", t: "готово" } : r.state === "maybe" ? { c: "warn", t: "почти готово" } : { c: "", t: "размораживается" };
+    box.append(h("div", { class: "entry" },
+      h("div", { class: "e-main" },
+        h("p", { class: "e-name", text: it.name }),
+        h("p", { class: "e-meta", text: "Выложено " + when(e.putAt) + ", " + SHIFT[e.shift || "morning"] }),
+        h("p", { class: "e-meta", text: cap(readyText(e)) + ". Хранение: " + it.shelf }),
+        h("span", { class: "status " + st.c, text: st.t })),
+      h("button", { type: "button", class: "btn", text: "Убрать", onclick: async () => { if (await removeEntry(e)) toast("Убрано: " + it.name, "Вернуть", () => restoreEntry(e)); } })));
+  }
+}
+
+function renderMenu() {
+  const box = $("menu-list"), q = $("menu-q").value.trim();
+  box.replaceChildren();
+  const row = it => {
+    const on = entriesOf(it.id).length > 0;
+    return h("div", { class: "mrow" },
+      h("button", { type: "button", class: "mmain", onclick: () => { setTab("chat"); me(it.name); bot(card(it, null)); } },
+        h("span", { class: "mname", text: it.name }),
+        h("span", { class: "mmeta", text: (defText(it) ? "дефрост " + defText(it) : "дефрост не указан") + " · хранение " + it.shelf })),
+      h("button", { type: "button", class: "btn", text: on ? "На дефросте" : "Выложить", disabled: on, onclick: async () => { setTab("chat"); me("Выложил " + it.name); await doPut(it); } }));
+  };
+  if (q) {
+    let list = rank(q).list.map(r => r.it);
+    if (!list.length) list = MENU.filter(m => norm(m.name).includes(norm(q)));
+    if (!list.length) { box.append(h("p", { class: "empty", text: "В меню нет такой позиции." })); return; }
+    list.forEach(it => box.append(row(it)));
+    return;
+  }
+  for (const g of GROUPS) {
+    box.append(h("p", { class: "grp", text: g.title }));
+    MENU.filter(m => m.g === g.id).forEach(it => box.append(row(it)));
+  }
+}
+
+function renderAll() { renderEntries(); renderMenu(); }
+
+/* ---------- вкладки и ввод ---------- */
+function setTab(name) {
+  for (const t of ["chat", "list", "menu"]) {
+    $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    $("pane-" + t).hidden = t !== name;
+  }
+  if (name === "chat") scrollLog();
+}
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+document.querySelectorAll(".seg").forEach(b => b.addEventListener("click", () => {
+  shift = b.dataset.shift;
+  try { localStorage.setItem("defrost-shift", shift); } catch (e) {}
+  syncShift();
+}));
+function syncShift() { document.querySelectorAll(".seg").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.shift === shift))); }
+
+const ta = $("msg");
+ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; });
+ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); } });
+$("composer").addEventListener("submit", e => { e.preventDefault(); const v = ta.value; ta.value = ""; ta.style.height = "auto"; send(v); });
+$("menu-q").addEventListener("input", renderMenu);
+
+for (const c of ["Что лежит на дефросте?", "Что можно выложить?", "Помощь"]) {
+  $("chips").append(h("button", { type: "button", class: "pill", text: c, onclick: () => send(c) }));
+}
+
+/* ---------- запуск ---------- */
+syncShift();
+bot(txt("Привет! Я знаю время дефроста и срок хранения по всему меню и помню, что выложили смены. Выберите свою смену сверху и пишите, например: «выложил киш с сыром» или «сколько хранится медовик»."));
+renderAll();
+startStore();
+setInterval(renderEntries, 60000);
+</script>
+</body>
+</html>
